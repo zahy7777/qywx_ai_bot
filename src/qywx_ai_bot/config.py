@@ -39,6 +39,14 @@ class Settings:
     # WebSocket 配置
     websocket_port: int = int(os.environ.get("WEBSOCKET_PORT", "16600"))
     
+    # Elasticsearch 配置 (RAG)
+    elasticsearch_hosts: str = os.environ.get("ELASTICSEARCH_HOSTS", "localhost:9200")
+    elasticsearch_username: str = os.environ.get("ELASTICSEARCH_USERNAME", "elastic")
+    elasticsearch_password: str = os.environ.get("ELASTICSEARCH_PASSWORD", "")
+    
+    # Embedding 模型配置 (RAG)
+    embedding_model_name: str = os.environ.get("EMBEDDING_MODEL_NAME", "shibing624/text2vec-base-chinese")
+    
     @property
     def database_url(self) -> str:
         """获取数据库连接 URL"""

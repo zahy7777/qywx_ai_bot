@@ -1,13 +1,25 @@
-"""LLMExecutor AI 回复生成执行器"""
+"""LLMExecutor AI 回复生成执行器（RAG增强版）"""
 from qywx_ai_bot.executor.base_executor import BaseExecutor
 from qywx_ai_bot.models import Task, TaskType
 from qywx_ai_bot.services.task_service import TaskService
 from qywx_ai_bot.agent import ChatAgent, ChatAgentInput, HR
+from qywx_ai_bot.retriever.knowledge_retriever import KnowledgeRetriever
 from loguru import logger
 
 
 class LLMExecutor(BaseExecutor):
-    """LLM 执行器"""
+    """LLM 执行器（RAG增强版）"""
+    
+    def __init__(self):
+        """初始化执行器，创建知识检索器"""
+        super().__init__()
+        # 初始化知识检索器
+        try:
+            self.retriever = KnowledgeRetriever()
+            logger.info("LLMExecutor: KnowledgeRetriever初始化成功")
+        except Exception as e:
+            logger.warning(f"LLMExecutor: KnowledgeRetriever初始化失败: {e}")
+            self.retriever = None
     
     async def do_execute(self, task: Task) -> str:
         """生成 AI 回复"""
@@ -21,8 +33,8 @@ class LLMExecutor(BaseExecutor):
         
         logger.info(f"LLMExecutor: group={group_name}, sender={sender_name}, message_id={message_id}")
         
-        # 2. 创建 ChatAgent
-        agent = ChatAgent()
+        # 2. 创建 ChatAgent（传入retriever）
+        agent = ChatAgent(retriever=self.retriever)
         
         # 3. 构建输入
         agent_input = ChatAgentInput(
@@ -61,3 +73,12 @@ class LLMExecutor(BaseExecutor):
         logger.info(f"LLMExecutor: 已创建 SEND_MESSAGE Task")
         
         return llm_response
+    
+    async def cleanup(self):
+        """清理资源"""
+        if self.retriever:
+            try:
+                await self.retriever.close()
+                logger.info("LLMExecutor: KnowledgeRetriever已关闭")
+            except Exception as e:
+                logger.error(f"LLMExecutor: 关闭KnowledgeRetriever失败: {e}")

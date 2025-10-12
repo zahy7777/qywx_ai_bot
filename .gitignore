@@ -57,3 +57,6 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
+# Knowledge base
+src/qywx_ai_bot/resource/knowledge/
+
