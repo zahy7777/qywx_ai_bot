@@ -14,6 +14,62 @@ from qywx_ai_bot.db import redis_client
 class MessageExecutor(BaseExecutor):
     """消息处理执行器"""
     
+    def _check_redis_health(self, robot_id: str, group_name: str) -> bool:
+        """
+        检查 Redis 健康状态
+        
+        如果 Redis 不可用或缓存为空，尝试重新初始化
+        
+        Returns:
+            True: Redis 可用
+            False: Redis 不可用（已降级）
+        """
+        try:
+            # 检查 Redis 连接
+            redis_client.ping()
+            
+            # 检查该群的缓存是否存在
+            redis_key = f"worktool:messages:{robot_id}:{group_name}"
+            cache_size = redis_client.zcard(redis_key)
+            
+            if cache_size == 0:
+                logger.warning(f"Redis 缓存为空: robot_id={robot_id}, group={group_name}，尝试重新初始化")
+                self._reinit_group_cache(robot_id, group_name)
+            
+            return True
+            
+        except Exception as e:
+            logger.error(f"Redis 健康检查失败: {e}，将降级到仅数据库去重")
+            return False
+    
+    def _reinit_group_cache(self, robot_id: str, group_name: str):
+        """重新初始化群聊缓存"""
+        try:
+            messages = ChatMessageService.get_recent_messages(
+                robot_id=robot_id,
+                group_name=group_name,
+                limit=100
+            )
+            
+            if messages:
+                fingerprints = [
+                    (msg.fingerprint, int(msg.create_time.timestamp()))
+                    for msg in messages
+                ]
+                
+                RedisService.init_group_cache(
+                    redis_client=redis_client,
+                    robot_id=robot_id,
+                    group_name=group_name,
+                    fingerprints=fingerprints
+                )
+                logger.info(f"✅ Redis 缓存重新初始化成功: robot_id={robot_id}, group={group_name}")
+            else:
+                logger.info(f"该群暂无历史消息: robot_id={robot_id}, group={group_name}")
+                
+        except Exception as e:
+            logger.error(f"重新初始化 Redis 缓存失败: {e}")
+    
     async def do_execute(self, task: Task) -> str:
         """
         处理新消息
@@ -32,6 +88,9 @@ class MessageExecutor(BaseExecutor):
         message_list = task.params.get('message_list', [])
         
         logger.info(f"MessageExecutor: robot_id={robot_id}, group={group_name}, 收到{len(message_list)}条消息")
+        
+        # 健康检查：确保 Redis 可用且缓存已初始化
+        redis_available = self._check_redis_health(robot_id, group_name)
         
         new_count = 0
         
@@ -65,13 +124,17 @@ class MessageExecutor(BaseExecutor):
             timestamp = base_timestamp + index
             
             # 【第一层防护】写入 Redis ZSET（允许并发，自动去重）
-            RedisService.add_message_fingerprint(
-                redis_client=redis_client,
-                robot_id=robot_id,
-                group_name=group_name,
-                fingerprint=fingerprint,
-                timestamp=timestamp
-            )
+            if redis_available:
+                try:
+                    RedisService.add_message_fingerprint(
+                        redis_client=redis_client,
+                        robot_id=robot_id,
+                        group_name=group_name,
+                        fingerprint=fingerprint,
+                        timestamp=timestamp
+                    )
+                except Exception as e:
+                    logger.warning(f"Redis 写入失败: {e}，降级到仅数据库去重")
             
             # 【第二层防护】尝试写入数据库（唯一约束去重）
             message = ChatMessageService.create(
