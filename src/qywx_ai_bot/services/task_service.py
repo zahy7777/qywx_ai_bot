@@ -28,9 +28,6 @@ class TaskService:
             session.commit()
             session.refresh(task)
             
-            # 提取群名用于日志
-            group_name = params.get('group_name', 'N/A')
-            logger.info(f"任务已创建: robot_id={robot_id}, task_id={task.id}, type={task_type.name}, 群名={group_name}")
             return task
     
     @staticmethod
@@ -83,8 +80,6 @@ class TaskService:
                 'update_time': datetime.now()
             })
             session.commit()
-            
-            logger.info(f"任务已完成: id={task.id}")
     
     @staticmethod
     def fail_task(task: Task, error_msg: str):

@@ -11,15 +11,14 @@ class ExecutorFactory:
     
     @staticmethod
     def create_executor(task_type: TaskType) -> BaseExecutor:
-        """根据任务类型创建执行器"""
-        mapping = {
-            TaskType.NEW_MESSAGE: MessageExecutor(),
-            TaskType.LLM_REQUEST: LLMExecutor(),
-            TaskType.SEND_MESSAGE: SendExecutor(),
-        }
-        
-        executor = mapping.get(task_type)
-        if not executor:
+        """根据任务类型创建执行器（符合 Lone_Star 规范）"""
+        if task_type == TaskType.NEW_MESSAGE:
+            executor = MessageExecutor()
+        elif task_type == TaskType.LLM_REQUEST:
+            executor = LLMExecutor()
+        elif task_type == TaskType.SEND_MESSAGE:
+            executor = SendExecutor()
+        else:
             raise ValueError(f"Unknown task type: {task_type}")
         
         return executor

@@ -1,4 +1,5 @@
 """HybridPoolService 混合池服务（多进程+多线程）"""
+import gc
 import time
 import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
@@ -17,20 +18,45 @@ class ProcessWorker(multiprocessing.Process):
         self.max_threads = thread_count
         self.interval = interval
         self.running = True
+        self.process_name = f"{service_name}-P{process_id}"
+        self.executed_count = 0
     
     def run(self):
         """进程主循环"""
-        logger.info(f"ProcessWorker {self.service_name}-{self.process_id} started")
+        logger.info(f"进程启动: {self.process_name}")
         
-        # TODO: 实现线程池 + 轮询逻辑
-        thread_pool = ThreadPoolExecutor(max_workers=self.max_threads)
+        # 创建线程池
+        self.thread_pool = ThreadPoolExecutor(
+            max_workers=self.max_threads,
+            thread_name_prefix=f"{self.process_name}-T"
+        )
         
+        try:
+            self._run_tasks()
+        finally:
+            self.thread_pool.shutdown(wait=True)
+            logger.info(f"进程关闭: {self.process_name}")
+    
+    def _run_tasks(self):
+        """执行任务循环"""
         while self.running:
             try:
-                # TODO: 提交任务到线程池
-                time.sleep(self.interval)
+                # 只在队列空时提交新任务（避免堆积）
+                if self.thread_pool._work_queue.qsize() <= 0:
+                    future = self.thread_pool.submit(self.task_func)
+                    future.add_done_callback(self._task_done)
             except Exception as e:
-                logger.exception(f"ProcessWorker error: {e}")
+                logger.exception(f"任务提交异常 [{self.process_name}]: {e}")
+            finally:
+                time.sleep(self.interval)
+    
+    def _task_done(self, future):
+        """任务完成回调"""
+        self.executed_count += 1
+        # 每 100 次执行触发一次 GC
+        if self.executed_count > 100:
+            self.executed_count = 0
+            gc.collect()
     
     def stop(self):
         """停止进程"""
@@ -64,7 +90,6 @@ class HybridPoolService:
         """启动池"""
         logger.info(f"Starting {self.service_name} with {self.process_count} processes")
         
-        # TODO: 实现启动多个进程
         for i in range(self.process_count):
             worker = ProcessWorker(
                 service_name=self.service_name,
@@ -74,6 +99,11 @@ class HybridPoolService:
                 interval=self.interval
             )
             worker.start()
+            
+            # 多进程启动时添加延迟，避免并发冲突
+            if self.process_count > 1 and i < self.process_count - 1:
+                time.sleep(min(1.0, self.interval / self.process_count))
+            
             self.workers.append(worker)
     
     def stop(self):
@@ -81,4 +111,7 @@ class HybridPoolService:
         logger.info(f"Stopping {self.service_name}")
         for worker in self.workers:
             worker.stop()
+            worker.join()  # 等待进程真正结束
+        self.workers = []
+        logger.info("所有进程已停止")
 

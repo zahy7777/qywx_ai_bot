@@ -1,4 +1,5 @@
 """数据库连接"""
+import redis
 from sqlalchemy import create_engine, MetaData
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -24,4 +25,13 @@ SessionLocal = sessionmaker(
 # ORM 基类
 Base = declarative_base()
 metadata = MetaData()
+
+# Redis 客户端
+redis_client = redis.Redis(
+    host=settings.redis_host,
+    port=settings.redis_port,
+    db=settings.redis_db,
+    password=settings.redis_password if settings.redis_password else None,
+    decode_responses=True  # 自动解码为字符串
+)
 

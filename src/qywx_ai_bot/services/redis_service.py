@@ -1,43 +1,93 @@
 """Redis 服务"""
-from typing import List
-import redis
-from qywx_ai_bot.config import settings
+import time
+from typing import List, Tuple
+from loguru import logger
 
 
 class RedisService:
-    """Redis 缓存服务"""
+    """Redis 消息指纹管理服务"""
     
-    def __init__(self):
-        """初始化 Redis 连接"""
-        # TODO: 实现 Redis 连接
-        self.client = None
+    @staticmethod
+    def add_message_fingerprint(
+        redis_client,
+        robot_id: str,
+        group_name: str,
+        fingerprint: str,
+        timestamp: int = None
+    ):
+        """
+        添加消息指纹到 Redis ZSET
+        
+        Args:
+            redis_client: Redis 客户端
+            robot_id: 机器人 ID
+            group_name: 群名
+            fingerprint: 消息指纹
+            timestamp: 时间戳（默认当前时间）
+        """
+        if timestamp is None:
+            timestamp = int(time.time())
+        
+        redis_key = f"worktool:messages:{robot_id}:{group_name}"
+        
+        # 添加到 ZSET（自动去重，同一 fingerprint 会更新 score）
+        redis_client.zadd(redis_key, {fingerprint: timestamp})
+        
+        # 保留最新 100 条（删除 rank 0 到 -101，即倒数第101之前的）
+        redis_client.zremrangebyrank(redis_key, 0, -101)
+        
+        # ⚠️ 不设置过期时间（避免指纹丢失导致重复判定）
     
-    def get_group_key(self, group_name: str) -> str:
-        """获取群聊消息指纹的 Redis Key"""
-        # TODO: 实现 URL encode
-        return f"worktool:group:messages:{group_name}"
+    @staticmethod
+    def init_group_cache(
+        redis_client,
+        robot_id: str,
+        group_name: str,
+        fingerprints: List[Tuple[str, float]]
+    ):
+        """
+        启动时批量初始化群聊的消息指纹缓存
+        
+        Args:
+            redis_client: Redis 客户端
+            robot_id: 机器人 ID
+            group_name: 群名
+            fingerprints: [(fingerprint, timestamp), ...] 列表，按时间倒序
+        """
+        if not fingerprints:
+            return
+        
+        redis_key = f"worktool:messages:{robot_id}:{group_name}"
+        
+        # 删除旧数据
+        redis_client.delete(redis_key)
+        
+        # 批量添加到 ZSET（使用字典格式）
+        mapping = {fp: ts for fp, ts in fingerprints}
+        redis_client.zadd(redis_key, mapping)
+        
+        logger.info(f"Redis 初始化群聊: robot_id={robot_id}, group={group_name}, 消息数={len(fingerprints)}")
     
-    def is_message_processed(self, group_name: str, fingerprint: str) -> bool:
-        """检查消息是否已处理"""
-        # TODO: 实现 Redis 查找
-        return False
-    
-    def mark_message_processed(self, group_name: str, fingerprint: str):
-        """标记消息已处理"""
-        # TODO: 实现 LPUSH + LTRIM
-        pass
-    
-    def init_group_cache(self, group_name: str, fingerprints: List[str]):
-        """初始化群聊缓存"""
-        # TODO: 实现批量 LPUSH
-        pass
-    
-    def clear_group_cache(self, group_name: str):
-        """清空群聊缓存"""
-        # TODO: 实现 DEL
-        pass
-
-
-# 全局 Redis 服务实例
-redis_service = RedisService()
-
+    @staticmethod
+    def check_fingerprint_exists(
+        redis_client,
+        robot_id: str,
+        group_name: str,
+        fingerprint: str
+    ) -> bool:
+        """
+        检查消息指纹是否已存在
+        
+        Args:
+            redis_client: Redis 客户端
+            robot_id: 机器人 ID
+            group_name: 群名
+            fingerprint: 消息指纹
+        
+        Returns:
+            True: 已存在
+            False: 不存在
+        """
+        redis_key = f"worktool:messages:{robot_id}:{group_name}"
+        score = redis_client.zscore(redis_key, fingerprint)
+        return score is not None

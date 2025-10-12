@@ -81,14 +81,19 @@ class ChatMessageService:
             return messages
     
     @staticmethod
-    def get_all_groups(robot_id: Optional[str] = None) -> List[str]:
-        """获取所有群聊名称（去重）"""
+    def get_all_groups(robot_id: Optional[str] = None) -> List[tuple]:
+        """
+        获取所有群聊（去重）
+        
+        Returns:
+            [(robot_id, group_name), ...] 元组列表
+        """
         with SessionLocal() as session:
-            query = session.query(ChatMessage.group_name).distinct()
+            query = session.query(ChatMessage.robot_id, ChatMessage.group_name).distinct()
             
             if robot_id:
                 query = query.filter(ChatMessage.robot_id == robot_id)
             
             result = query.all()
-            return [row[0] for row in result]
+            return [(row[0], row[1]) for row in result]
 

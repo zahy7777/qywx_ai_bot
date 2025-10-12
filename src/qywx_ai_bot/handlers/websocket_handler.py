@@ -40,10 +40,6 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
             data = json.loads(message)
             socket_type = data.get('socketType', 0)
             
-            # 打印收到的原始消息
-            logger.info(f"[收到消息] robot_id={self.robot_id}, 长度={len(message)} 字节, socketType={socket_type}")
-            logger.debug(f"原始消息: {message[:500]}...")
-            
             # 根据 socketType 路由到不同处理器
             if socket_type == WorkToolSocketType.HEARTBEAT:
                 self._handle_heartbeat(data)
@@ -63,9 +59,6 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
         """连接关闭"""
         if hasattr(self, 'robot_id') and self.robot_id in WebSocketHandler.connections:
             del WebSocketHandler.connections[self.robot_id]
-            logger.info(f"WebSocket 连接关闭，robot_id={self.robot_id}，当前连接数：{len(WebSocketHandler.connections)}")
-        else:
-            logger.info(f"WebSocket 连接关闭，当前连接数：{len(WebSocketHandler.connections)}")
     
     def check_origin(self, origin: str) -> bool:
         """允许跨域连接"""
@@ -92,8 +85,8 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
     
     def _handle_heartbeat(self, data: Dict[str, Any]):
         """处理心跳包（socketType=0）"""
-        logger.debug("收到心跳包")
         # 心跳包无需处理，WebSocket 框架自动维持连接
+        pass
     
     def _handle_message_confirm(self, data: Dict[str, Any]):
         """处理消息确认（socketType=1）APP 确认收到后端指令"""
@@ -126,10 +119,17 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
         room_type = msg.get('roomType', 0)
         message_list = msg.get('messageList', [])
         
-        logger.info(f"收到消息列表: robot_id={self.robot_id}, 群名={group_name}, 消息数={len(message_list)}")
+        logger.info(f"[接收消息列表] robot_id={self.robot_id}, 群名={group_name}, room_type={room_type}, 消息数={len(message_list)}")
+        
+        # 打印消息内容（用于调试）
+        for i, sub_msg in enumerate(message_list):
+            sender = sub_msg.get('sender', -1)
+            name_list = sub_msg.get('nameList', [])
+            sender_name = name_list[0] if name_list else 'Unknown'
+            logger.debug(f"  消息[{i}]: sender={sender}, name={sender_name}")
         
         # 立即创建 Task 交给 Executor 处理（不做去重、不检测 @机器人）
-        TaskService.create_task(
+        task = TaskService.create_task(
             robot_id=self.robot_id,
             task_type=TaskType.NEW_MESSAGE,
             params={
@@ -141,16 +141,12 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
             },
             status=TaskStatus.READY
         )
+        
+        logger.info(f"[Task已创建] task_id={task.id}, type={task.task_type}, status={task.status}")
     
     def _handle_robot_log(self, msg: Dict[str, Any]):
         """处理机器人日志（type=301/302）"""
-        log_content = msg.get('log', '')
-        log_type = msg.get('type')
-        
-        if log_type == WorkToolMessageType.ROBOT_ERROR_LOG:
-            logger.error(f"[APP ERROR] {log_content}")
-        else:
-            logger.info(f"[APP LOG] {log_content}")
+        pass
     
     @classmethod
     def send_command(cls, robot_id: str, command: Dict[str, Any]):
