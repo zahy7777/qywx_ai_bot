@@ -1,0 +1,26 @@
+"""Executor 工厂"""
+from qywx_ai_bot.models import TaskType
+from qywx_ai_bot.executor.base_executor import BaseExecutor
+from qywx_ai_bot.executor.message_executor import MessageExecutor
+from qywx_ai_bot.executor.llm_executor import LLMExecutor
+from qywx_ai_bot.executor.send_executor import SendExecutor
+
+
+class ExecutorFactory:
+    """执行器工厂"""
+    
+    @staticmethod
+    def create_executor(task_type: TaskType) -> BaseExecutor:
+        """根据任务类型创建执行器"""
+        mapping = {
+            TaskType.NEW_MESSAGE: MessageExecutor(),
+            TaskType.LLM_REQUEST: LLMExecutor(),
+            TaskType.SEND_MESSAGE: SendExecutor(),
+        }
+        
+        executor = mapping.get(task_type)
+        if not executor:
+            raise ValueError(f"Unknown task type: {task_type}")
+        
+        return executor
+
