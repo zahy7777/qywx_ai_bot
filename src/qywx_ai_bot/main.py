@@ -13,7 +13,7 @@ from qywx_ai_bot.scheduler.task_executor import TaskExecutor
 def make_app():
     """创建 Tornado 应用"""
     return tornado.web.Application([
-        (r"/ws", WebSocketHandler),
+        (r"/webserver/wework/([^/]+)", WebSocketHandler),  # WorkTool 路径格式，捕获 robotId
     ])
 
 
@@ -21,17 +21,18 @@ async def start_server():
     """启动服务器"""
     logger.info("Starting QYWX AI Bot...")
     
+    # TODO: 暂时禁用任务池，先测试 WebSocket Handler
     # 1. 创建任务池
-    task_pool = HybridPoolService.get_instance(
-        'task_pool',
-        process_count=settings.worker_process_count,
-        thread_count=settings.worker_thread_count,
-        interval=settings.polling_interval
-    )
+    # task_pool = HybridPoolService.get_instance(
+    #     'task_pool',
+    #     process_count=settings.worker_process_count,
+    #     thread_count=settings.worker_thread_count,
+    #     interval=settings.polling_interval
+    # )
     
     # 2. 启动任务池
-    task_pool.start(TaskExecutor.start_job)
-    logger.info("Task pool started")
+    # task_pool.start(TaskExecutor.start_job)
+    # logger.info("Task pool started")
     
     # 3. 启动 WebSocket 服务器
     app = make_app()
