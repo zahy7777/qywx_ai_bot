@@ -5,7 +5,7 @@ from enum import IntEnum
 class WorkToolSocketType(IntEnum):
     """WebSocket 包装类型"""
     HEARTBEAT = 0           # 心跳检测
-    MESSAGE_CONFIRM = 1     # 消息确认
+    MESSAGE_CONFIRM = 1     # 消息确认（ACK）
     MESSAGE_LIST = 2        # 消息列表
     RAW_CONFIRM = 3         # 执行指令结果确认
 

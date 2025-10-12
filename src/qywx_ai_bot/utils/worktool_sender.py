@@ -121,10 +121,10 @@ class WorkToolSender:
         
         if result:
             logger.info(f"[发送消息API] ✅ 指令发送成功: message_id={message_id}")
+            return message_id
         else:
             logger.error(f"[发送消息API] ❌ 指令发送失败: message_id={message_id}")
-        
-        return message_id
+            raise Exception(f"Robot {robot_id} WebSocket 连接不存在或发送失败")
     
     @staticmethod
     def recall_message(

@@ -142,12 +142,7 @@ class MessageExecutor(BaseExecutor):
             True: @了机器人
             False: 没有@
         """
-        # 可以根据实际情况调整 @机器人的关键词
-        keywords = ['@机器人', '@AI', '@bot', '@助手']
-        
-        for keyword in keywords:
-            if keyword in content:
-                return True
-        
-        return False
+        # TODO: 后续实现真正的检测逻辑
+        # 临时简化：所有消息都认为 @了机器人
+        return True
 

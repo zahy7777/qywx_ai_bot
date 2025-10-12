@@ -23,9 +23,11 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
     
     def open(self, robot_id: str):
         """连接建立"""
+        import os
         self.robot_id = robot_id
         WebSocketHandler.connections[robot_id] = self
         logger.info(f"WebSocket 连接建立，robot_id={robot_id}，当前连接数：{len(WebSocketHandler.connections)}")
+        logger.info(f"[open] 当前进程 PID: {os.getpid()}, connections 对象 ID: {id(WebSocketHandler.connections)}")
         
         # 主动发送启动扫描指令，让 WorkTool 开始扫描消息
         self._send_start_loop_command()
@@ -47,6 +49,8 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
                 self._handle_message_confirm(data)
             elif socket_type == WorkToolSocketType.MESSAGE_LIST:
                 self._handle_message_list(data)
+            elif socket_type == WorkToolSocketType.RAW_CONFIRM:
+                self._handle_raw_confirm(data)
             else:
                 logger.warning(f"未知 socketType: {socket_type}")
                 
@@ -104,6 +108,9 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
             if msg_type == WorkToolMessageType.TYPE_RECEIVE_MESSAGE_LIST:
                 # 接收到聊天消息列表
                 self._handle_receive_message_list(msg, data)
+            elif msg_type == WorkToolMessageType.TYPE_CONSOLE_TOAST:
+                # APP 执行结果回调
+                self._handle_exec_callback(msg)
             elif msg_type in [WorkToolMessageType.ROBOT_LOG, WorkToolMessageType.ROBOT_ERROR_LOG]:
                 # 机器人日志
                 self._handle_robot_log(msg)
@@ -148,11 +155,76 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
         """处理机器人日志（type=301/302）"""
         pass
     
+    def _handle_raw_confirm(self, data: Dict[str, Any]):
+        """
+        处理执行结果确认（socketType=3 RAW_CONFIRM）
+        
+        APP 执行完任务后通过 uploadCommandResult() 返回执行结果
+        包含 errorCode、errorReason、meta 等信息
+        """
+        import json
+        from qywx_ai_bot.services.bot_reply_service import BotReplyService
+        
+        message_id = data.get('messageId')
+        meta_json = data.get('meta')
+        
+        # 从 list 中提取 ExecCallbackBean
+        message_list = data.get('list', [])
+        if not message_list:
+            logger.warning(f"[执行结果] 无 list 数据: message_id={message_id}")
+            return
+        
+        callback = message_list[0]
+        error_code = callback.get('errorCode', 0)
+        error_reason = callback.get('errorReason')
+        meta_json_from_callback = callback.get('metaJson')
+        
+        logger.info(f"[执行结果] message_id={message_id}, error_code={error_code}, error_reason={error_reason}")
+        
+        # 优先使用 callback 中的 metaJson
+        target_meta = meta_json_from_callback or meta_json
+        
+        if target_meta:
+            try:
+                meta = json.loads(target_meta)
+                bot_reply_id = meta.get('bot_reply_id')
+                
+                if bot_reply_id:
+                    # 更新 bot_reply 状态
+                    BotReplyService.mark_confirmed_by_id(
+                        reply_id=bot_reply_id,
+                        error_code=error_code,
+                        error_reason=error_reason
+                    )
+                    logger.info(f"[执行结果] ✅ 已更新 bot_reply: id={bot_reply_id}, error_code={error_code}")
+                else:
+                    logger.warning(f"[执行结果] meta 中没有 bot_reply_id: {meta}")
+            except json.JSONDecodeError as e:
+                logger.error(f"[执行结果] 解析 meta 失败: {e}, meta={target_meta}")
+        else:
+            logger.debug(f"[执行结果] 没有 meta 信息: message_id={message_id}")
+    
+    def _handle_exec_callback(self, msg: Dict[str, Any]):
+        """
+        处理 APP 交互通知（type=102 TYPE_CONSOLE_TOAST）
+        
+        注意：这不是执行结果回调，只是 APP 的交互通知（显示 Toast）
+        真正的执行结果通过 socketType=3 (RAW_CONFIRM) 返回
+        """
+        message_id = msg.get('messageId')
+        error_code = msg.get('errorCode', 0)
+        error_reason = msg.get('errorReason')
+        
+        logger.info(f"[交互通知] message_id={message_id}, error_code={error_code}, error_reason={error_reason}")
+    
     @classmethod
     def send_command(cls, robot_id: str, command: Dict[str, Any]):
         """
         向指定 robot_id 的 APP 发送指令（类方法）
         """
+        import os
+        logger.info(f"[send_command] 当前进程 PID: {os.getpid()}")
+        logger.info(f"[send_command] connections 对象 ID: {id(cls.connections)}")
         logger.info(f"[send_command] 当前连接数: {len(cls.connections)}")
         logger.info(f"[send_command] 已连接的 robot_id: {list(cls.connections.keys())}")
         logger.info(f"[send_command] 目标 robot_id: {robot_id}")
