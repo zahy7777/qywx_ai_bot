@@ -2,6 +2,7 @@
 from qywx_ai_bot.executor.base_executor import BaseExecutor
 from qywx_ai_bot.models import Task, TaskType
 from qywx_ai_bot.services.task_service import TaskService
+from qywx_ai_bot.agent import ChatAgent, ChatAgentInput, HR
 from loguru import logger
 
 
@@ -20,12 +21,31 @@ class LLMExecutor(BaseExecutor):
         
         logger.info(f"LLMExecutor: group={group_name}, sender={sender_name}, message_id={message_id}")
         
-        # 2. 简化实现：直接拼接（后续可替换为真正的 LLM 调用）
-        llm_response = f"你好{user_message}"
+        # 2. 创建 ChatAgent
+        agent = ChatAgent()
         
-        logger.info(f"LLMExecutor: 生成回复: {llm_response[:50]}...")
+        # 3. 构建输入
+        agent_input = ChatAgentInput(
+            group_name=group_name,
+            user_message=user_message,
+            sender_name=sender_name
+        )
         
-        # 3. 创建 SEND_MESSAGE Task
+        # 4. 调用 Agent
+        logger.info(f"LLMExecutor: Calling ChatAgent...")
+        agent_output = await agent.async_process(agent_input)
+        
+        # 5. 检查错误
+        if agent_output.hr != HR.S_OK:
+            error_msg = f"ChatAgent failed: {agent_output.err_msg}"
+            logger.error(error_msg)
+            raise Exception(error_msg)
+        
+        # 6. 提取回复内容
+        llm_response = agent_output.reply
+        logger.info(f"LLMExecutor: 生成回复: {llm_response[:100]}...")
+        
+        # 7. 创建 SEND_MESSAGE Task
         TaskService.create_task(
             robot_id=task.robot_id,
             task_type=TaskType.SEND_MESSAGE,
@@ -41,4 +61,3 @@ class LLMExecutor(BaseExecutor):
         logger.info(f"LLMExecutor: 已创建 SEND_MESSAGE Task")
         
         return llm_response
-
