@@ -157,17 +157,37 @@ class MessageExecutor(BaseExecutor):
                 if self._is_at_robot(content):
                     logger.info(f"检测到 @机器人: {sender_name}: {content[:50]}...")
                     
+                    # 获取trace_id并更新trace
+                    trace_id = task.params.get('trace_id')
+                    if trace_id:
+                        try:
+                            from qywx_ai_bot.services.trace_service import TraceService
+                            # 更新用户消息内容
+                            redis_client.hset(f'trace:{trace_id}', 'user_message', content[:500])
+                        except Exception as e:
+                            logger.error(f"[Trace] 更新消息内容失败: {e}")
+                    
                     # 创建 LLM_REQUEST Task
                     TaskService.create_task(
                         robot_id=robot_id,
                         task_type=TaskType.LLM_REQUEST,
                         params={
+                            'trace_id': trace_id,  # ← 继续传递trace_id
                             'group_name': group_name,
                             'user_message': content,
                             'sender_name': sender_name,
                             'message_id': message.id
                         }
                     )
+        
+        # 更新trace (message task完成)
+        trace_id = task.params.get('trace_id')
+        if trace_id:
+            try:
+                from qywx_ai_bot.services.trace_service import TraceService
+                TraceService.update_message_task(redis_client, trace_id, task.id)
+            except Exception as e:
+                logger.error(f"[Trace] 更新trace失败: {e}")
         
         return f"处理 {new_count} 条新消息"
     

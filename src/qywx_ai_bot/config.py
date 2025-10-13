@@ -34,7 +34,8 @@ class Settings:
     # 调度器配置
     worker_process_count: int = int(os.environ.get("WORKER_PROCESS_COUNT", "1"))
     worker_thread_count: int = int(os.environ.get("WORKER_THREAD_COUNT", "5"))
-    polling_interval: int = int(os.environ.get("POLLING_INTERVAL", "3"))
+    polling_interval: float = float(os.environ.get("POLLING_INTERVAL", "3"))  # 支持小数
+    max_batch_size: int = int(os.environ.get("MAX_BATCH_SIZE", "50"))
     
     # WebSocket 配置
     websocket_port: int = int(os.environ.get("WEBSOCKET_PORT", "16600"))

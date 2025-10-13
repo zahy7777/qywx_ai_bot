@@ -122,6 +122,10 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
         处理接收到的聊天消息列表（type=101）
         核心逻辑：立即创建 Task，不做任何业务处理
         """
+        import uuid
+        from qywx_ai_bot.services.trace_service import TraceService
+        from qywx_ai_bot.db import redis_client
+        
         group_name = msg.get('titleList', [''])[0] if msg.get('titleList') else ''
         room_type = msg.get('roomType', 0)
         message_list = msg.get('messageList', [])
@@ -129,17 +133,36 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
         logger.info(f"[接收消息列表] robot_id={self.robot_id}, 群名={group_name}, room_type={room_type}, 消息数={len(message_list)}")
         
         # 打印消息内容（用于调试）
+        sender_name = 'Unknown'
         for i, sub_msg in enumerate(message_list):
             sender = sub_msg.get('sender', -1)
             name_list = sub_msg.get('nameList', [])
-            sender_name = name_list[0] if name_list else 'Unknown'
+            if name_list:
+                sender_name = name_list[0]
             logger.debug(f"  消息[{i}]: sender={sender}, name={sender_name}")
+        
+        # 创建trace_id用于链路追踪
+        trace_id = str(uuid.uuid4())
+        
+        # 初始化trace到Redis
+        try:
+            TraceService.create_trace(
+                redis_client=redis_client,
+                trace_id=trace_id,
+                robot_id=self.robot_id,
+                group_name=group_name,
+                sender_name=sender_name,
+                user_message=""  # 稍后在MessageExecutor中更新
+            )
+        except Exception as e:
+            logger.error(f"[Trace] 创建trace失败: {e}")
         
         # 立即创建 Task 交给 Executor 处理（不做去重、不检测 @机器人）
         task = TaskService.create_task(
             robot_id=self.robot_id,
             task_type=TaskType.NEW_MESSAGE,
             params={
+                'trace_id': trace_id,  # ← 传递trace_id
                 'group_name': group_name,
                 'room_type': room_type,
                 'message_list': message_list,
@@ -149,7 +172,7 @@ class WebSocketHandler(tornado.websocket.WebSocketHandler):
             status=TaskStatus.READY
         )
         
-        logger.info(f"[Task已创建] task_id={task.id}, type={task.task_type}, status={task.status}")
+        logger.info(f"[Task已创建] task_id={task.id}, trace_id={trace_id}, type={task.task_type}, status={task.status}")
     
     def _handle_robot_log(self, msg: Dict[str, Any]):
         """处理机器人日志（type=301/302）"""

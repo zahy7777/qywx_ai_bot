@@ -61,10 +61,12 @@ class LLMExecutor(BaseExecutor):
         formatted_content = f"\n{user_message}\n------------------\n{llm_response}"
         
         # 7. 创建 SEND_MESSAGE Task
+        trace_id = task.params.get('trace_id')
         TaskService.create_task(
             robot_id=task.robot_id,
             task_type=TaskType.SEND_MESSAGE,
             params={
+                'trace_id': trace_id,  # ← 继续传递trace_id
                 'group_name': group_name,
                 'content': formatted_content,
                 'at': sender_name,
@@ -72,6 +74,15 @@ class LLMExecutor(BaseExecutor):
                 'llm_task_id': task.id
             }
         )
+        
+        # 更新trace (llm task完成)
+        if trace_id:
+            try:
+                from qywx_ai_bot.services.trace_service import TraceService
+                from qywx_ai_bot.db import redis_client
+                TraceService.update_llm_task(redis_client, trace_id, task.id)
+            except Exception as e:
+                logger.error(f"[Trace] 更新trace失败: {e}")
         
         logger.info(f"LLMExecutor: 已创建 SEND_MESSAGE Task")
         

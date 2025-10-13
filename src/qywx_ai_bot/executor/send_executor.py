@@ -53,6 +53,21 @@ class SendExecutor(BaseExecutor):
             # 5. 标记为已发送
             BotReplyService.mark_sent(reply.id, message_id)
             
+            # 6. 完成trace
+            trace_id = task.params.get('trace_id')
+            if trace_id:
+                try:
+                    from qywx_ai_bot.services.trace_service import TraceService
+                    from qywx_ai_bot.db import redis_client
+                    from qywx_ai_bot.services.metrics_service import MetricsService
+                    
+                    TraceService.complete_trace(redis_client, trace_id, task.id)
+                    
+                    # 记录任务完成（用于TPS统计）
+                    MetricsService.record_task_completion(redis_client, task.id)
+                except Exception as e:
+                    logger.error(f"[Trace] 完成trace失败: {e}")
+            
             logger.info(f"SendExecutor: ✅ 消息已发送: reply_id={reply.id}, message_id={message_id}")
             return f"消息已发送: reply_id={reply.id}, message_id={message_id}"
             

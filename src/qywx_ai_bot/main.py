@@ -1,11 +1,13 @@
 """应用入口"""
 import asyncio
+import os
 import tornado.web
 import tornado.ioloop
 from loguru import logger
 
 from qywx_ai_bot.config import settings
 from qywx_ai_bot.handlers.websocket_handler import WebSocketHandler
+from qywx_ai_bot.handlers.metrics_handler import MetricsHandler, TraceHandler
 from qywx_ai_bot.scheduler.hybrid_pool_service import HybridPoolService
 from qywx_ai_bot.scheduler.task_executor import TaskExecutor
 from qywx_ai_bot.services.chat_message_service import ChatMessageService
@@ -15,8 +17,20 @@ from qywx_ai_bot.db import redis_client
 
 def make_app():
     """创建 Tornado 应用"""
+    # 获取static目录的绝对路径
+    # __file__ = .../src/qywx_ai_bot/main.py
+    # 向上3层到项目根目录
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    static_path = os.path.join(project_root, 'static')
+    
     return tornado.web.Application([
-        (r"/webserver/wework/([^/]+)", WebSocketHandler),  # WorkTool 路径格式，捕获 robotId
+        (r"/webserver/wework/([^/]+)", WebSocketHandler),  # WorkTool WebSocket
+        (r"/metrics", MetricsHandler),  # 监控指标API
+        (r"/trace/([^/]+)", TraceHandler),  # 链路追踪API
+        (r"/monitor/(.*)", tornado.web.StaticFileHandler, {
+            "path": static_path,
+            "default_filename": "monitor.html"
+        }),  # 监控页面 (需要路径参数)
     ])
 
 

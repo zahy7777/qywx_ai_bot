@@ -99,7 +99,7 @@ class HybridPoolService:
             self._start_process_pool(task_func)
     
     def _start_thread_pool(self, task_func):
-        """启动纯线程池（主进程）"""
+        """启动纯线程池（批量调度优化版）"""
         self.thread_pool = ThreadPoolExecutor(
             max_workers=self.thread_count,
             thread_name_prefix=f"{self.service_name}-T"
@@ -107,26 +107,59 @@ class HybridPoolService:
         self.running = True
         self.executed_count = 0
         
-        # 启动任务调度循环
+        # 获取配置
+        from qywx_ai_bot.config import settings
+        max_batch_size = settings.max_batch_size
+        
+        logger.info(f"✅ 批量调度器配置: 线程数={self.thread_count}, 轮询间隔={self.interval}秒, 批量大小={max_batch_size}")
+        
+        # 启动批量调度循环
         import threading
-        def _run_loop():
+        def _run_batch_loop():
+            """批量调度循环"""
             while self.running:
                 try:
-                    if self.thread_pool._work_queue.qsize() <= 0:
-                        future = self.thread_pool.submit(task_func)
-                        future.add_done_callback(self._task_done)
+                    # 计算可用线程数
+                    queue_size = self.thread_pool._work_queue.qsize()
+                    available = max(0, self.thread_count - queue_size)
+                    
+                    if available > 0:
+                        # 批量获取任务
+                        from qywx_ai_bot.scheduler.task_executor import TaskExecutor
+                        tasks = TaskExecutor.start_job_batch(
+                            available_threads=available,
+                            max_batch_size=max_batch_size
+                        )
+                        
+                        # 分发到线程池
+                        if tasks:
+                            for task in tasks:
+                                future = self.thread_pool.submit(
+                                    TaskExecutor.execute_single_task,
+                                    task
+                                )
+                                future.add_done_callback(self._task_done)
+                            
+                            logger.debug(f"[调度器] 分发 {len(tasks)} 个任务到线程池 (可用线程={available})")
+                    else:
+                        logger.debug(f"[调度器] 线程池繁忙，跳过本次轮询 (队列大小={queue_size})")
+                
                 except Exception as e:
-                    logger.exception(f"任务提交异常: {e}")
+                    logger.exception(f"批量调度循环异常: {e}")
                 finally:
                     time.sleep(self.interval)
         
         # 在单独的线程中运行循环，不阻塞主线程
         self.loop_thread = threading.Thread(
-            target=_run_loop,
-            name=f"{self.service_name}-Loop",
+            target=_run_batch_loop,
+            name=f"{self.service_name}-BatchScheduler",
             daemon=True
         )
         self.loop_thread.start()
+        logger.info(f"✅ 批量调度器已启动")
+        
+        # 启动监控采集器
+        self._start_metrics_collector()
     
     def _start_process_pool(self, task_func):
         """启动多进程池"""
@@ -145,6 +178,37 @@ class HybridPoolService:
                 time.sleep(min(1.0, self.interval / self.process_count))
             
             self.workers.append(worker)
+    
+    def _start_metrics_collector(self):
+        """启动监控指标采集器"""
+        import threading
+        from qywx_ai_bot.db import redis_client
+        from qywx_ai_bot.services.metrics_service import MetricsService
+        
+        def _metrics_loop():
+            """监控采集循环"""
+            import time
+            logger.info("[监控采集器] 已启动，每10秒采集一次")
+            
+            while self.running:
+                try:
+                    # 收集并发布指标
+                    MetricsService.collect_and_publish(
+                        redis_client=redis_client,
+                        scheduler_instance=self
+                    )
+                except Exception as e:
+                    logger.error(f"[监控采集器] 采集失败: {e}")
+                
+                time.sleep(10)  # 每10秒采集一次
+        
+        # 启动监控线程
+        self.metrics_thread = threading.Thread(
+            target=_metrics_loop,
+            name=f"{self.service_name}-Metrics",
+            daemon=True
+        )
+        self.metrics_thread.start()
     
     def _task_done(self, future):
         """任务完成回调"""
