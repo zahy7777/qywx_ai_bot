@@ -57,13 +57,16 @@ class LLMExecutor(BaseExecutor):
         llm_response = agent_output.reply
         logger.info(f"LLMExecutor: 生成回复: {llm_response[:100]}...")
         
+        # 6.5. 格式化最终消息内容（空行 + 用户问题 + 分隔线 + AI回复）
+        formatted_content = f"\n{user_message}\n------------------\n{llm_response}"
+        
         # 7. 创建 SEND_MESSAGE Task
         TaskService.create_task(
             robot_id=task.robot_id,
             task_type=TaskType.SEND_MESSAGE,
             params={
                 'group_name': group_name,
-                'content': llm_response,
+                'content': formatted_content,
                 'at': sender_name,
                 'reply_to_message_id': message_id,
                 'llm_task_id': task.id
