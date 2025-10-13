@@ -60,3 +60,5 @@ Thumbs.db
 # Knowledge base
 src/qywx_ai_bot/resource/knowledge/
 
+#custom
+tmp/
